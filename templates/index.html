@@ -1,0 +1,1389 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FileVault - Secure File Storage</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/toastify-js/src/toastify.min.css">
+  <script src="https://cdn.jsdelivr.net/npm/toastify-js"></script>
+  <style id="app-style">
+    .auth-container {
+      min-height: 100vh;
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    }
+    
+    .auth-card {
+      backdrop-filter: blur(10px);
+      background-color: rgba(255, 255, 255, 0.8);
+    }
+    
+    .dark .auth-card {
+      background-color: rgba(30, 41, 59, 0.8);
+    }
+    
+    .fade-enter {
+      opacity: 0;
+    }
+    
+    .fade-enter-active {
+      opacity: 1;
+      transition: opacity 300ms;
+    }
+    
+    .fade-exit {
+      opacity: 1;
+    }
+    
+    .fade-exit-active {
+      opacity: 0;
+      transition: opacity 300ms;
+    }
+    
+    .file-card {
+      transition: transform 0.2s ease-in-out;
+    }
+    
+    .file-card:hover {
+      transform: translateY(-5px);
+    }
+    
+    /* Custom scrollbar */
+    ::-webkit-scrollbar {
+      width: 8px;
+    }
+    
+    ::-webkit-scrollbar-track {
+      background: #f1f1f1;
+    }
+    
+    .dark ::-webkit-scrollbar-track {
+      background: #1e293b;
+    }
+    
+    ::-webkit-scrollbar-thumb {
+      background: #888;
+      border-radius: 4px;
+    }
+    
+    ::-webkit-scrollbar-thumb:hover {
+      background: #555;
+    }
+    
+    .dark ::-webkit-scrollbar-thumb {
+      background: #4b5563;
+    }
+    
+    .dark ::-webkit-scrollbar-thumb:hover {
+      background: #6b7280;
+    }
+
+    .upload-progress {
+      transition: width 0.3s ease;
+    }
+
+    /* File type icons */
+    .file-icon {
+      font-size: 2.5rem;
+    }
+
+    .pdf-icon { color: #FF5733; }
+    .epub-icon { color: #33A1FF; }
+    .mp3-icon { color: #33FF57; }
+    .mp4-icon { color: #FF33A1; }
+    .img-icon { color: #A133FF; }
+    .doc-icon { color: #3357FF; }
+    .other-icon { color: #888888; }
+    
+    /* Animations */
+    @keyframes pulse {
+      0%, 100% {
+        opacity: 1;
+      }
+      50% {
+        opacity: 0.5;
+      }
+    }
+    
+    .animate-pulse {
+      animation: pulse 1.5s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+    }
+
+    @keyframes blob {
+      0% {
+        transform: translate(0px, 0px) scale(1);
+      }
+      33% {
+        transform: translate(30px, -50px) scale(1.1);
+      }
+      66% {
+        transform: translate(-20px, 20px) scale(0.9);
+      }
+      100% {
+        transform: translate(0px, 0px) scale(1);
+      }
+    }
+
+    .animate-blob {
+      animation: blob 7s infinite;
+    }
+
+    .animation-delay-2000 {
+      animation-delay: 2s;
+    }
+
+    .animation-delay-4000 {
+      animation-delay: 4s;
+    }
+
+    .auth-input {
+      transition: all 0.3s ease;
+    }
+
+    .auth-input:focus {
+      transform: translateY(-2px);
+      box-shadow: 0 10px 20px -10px rgba(79, 70, 229, 0.5);
+    }
+  </style>
+</head>
+<body class="bg-gray-100 dark:bg-slate-900 text-gray-800 dark:text-gray-100 transition-colors duration-200">
+  <!-- Authentication Views -->
+  <div id="auth-view" class="auth-container flex items-center justify-center p-4 relative overflow-hidden" {% if session.user_id %}style="display: none;"{% endif %}>
+    <div class="absolute inset-0 z-0">
+      <div class="absolute top-0 -left-4 w-72 h-72 bg-purple-300 dark:bg-purple-900 rounded-full mix-blend-multiply filter blur-xl opacity-70 animate-blob"></div>
+      <div class="absolute top-0 -right-4 w-72 h-72 bg-yellow-300 dark:bg-yellow-600 rounded-full mix-blend-multiply filter blur-xl opacity-70 animate-blob animation-delay-2000"></div>
+      <div class="absolute -bottom-8 left-20 w-72 h-72 bg-pink-300 dark:bg-pink-800 rounded-full mix-blend-multiply filter blur-xl opacity-70 animate-blob animation-delay-4000"></div>
+    </div>
+    <div class="w-full max-w-md relative z-10">
+      <div class="auth-card rounded-lg shadow-lg p-6 w-full backdrop-blur-sm bg-white/80 dark:bg-slate-800/80">
+        <div class="flex justify-between items-center mb-6">
+          <div class="flex items-center">
+            <i class="fas fa-vault text-indigo-600 dark:text-indigo-400 text-3xl mr-2"></i>
+            <h1 class="text-2xl font-bold text-indigo-600 dark:text-indigo-400">FileVault</h1>
+          </div>
+          <button id="theme-toggle" class="p-2 rounded-full hover:bg-gray-200 dark:hover:bg-slate-700 transition-colors">
+            <i class="fas fa-moon dark:hidden"></i>
+            <i class="fas fa-sun hidden dark:block"></i>
+          </button>
+        </div>
+
+        <!-- Flash Messages -->
+        {% with messages = get_flashed_messages(with_categories=true) %}
+          {% if messages %}
+            <div class="mb-4">
+              {% for category, message in messages %}
+                <div class="p-3 rounded-md mb-2 {% if category == 'success' %}bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200{% elif category == 'danger' %}bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200{% elif category == 'info' %}bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200{% else %}bg-gray-100 text-gray-800 dark:bg-gray-900 dark:text-gray-200{% endif %}">
+                  {{ message }}
+                </div>
+              {% endfor %}
+            </div>
+          {% endif %}
+        {% endwith %}
+
+        <!-- Auth Tabs -->
+        <div class="flex border-b border-gray-300 dark:border-gray-700 mb-6">
+          <button id="login-tab" class="py-2 px-4 text-indigo-600 dark:text-indigo-400 border-b-2 border-indigo-600 dark:border-indigo-400 font-medium">Login</button>
+          <button id="register-tab" class="py-2 px-4 text-gray-500 dark:text-gray-400 font-medium">Register</button>
+        </div>
+
+        <!-- Login Form -->
+        <form id="login-form" class="space-y-4" method="POST" action="{{ url_for('login') }}">
+          <div>
+            <label for="login-email" class="block mb-1 font-medium">Email</label>
+            <input type="email" id="login-email" name="email" class="auth-input w-full p-3 border-0 border-b-2 border-gray-300 dark:border-gray-600 rounded-none bg-transparent focus:border-indigo-500 focus:outline-none focus:ring-0" required>
+          </div>
+          <div>
+            <label for="login-password" class="block mb-1 font-medium">Password</label>
+            <input type="password" id="login-password" name="password" class="auth-input w-full p-3 border-0 border-b-2 border-gray-300 dark:border-gray-600 rounded-none bg-transparent focus:border-indigo-500 focus:outline-none focus:ring-0" required>
+          </div>
+          <button type="submit" class="relative w-full bg-indigo-600 hover:bg-indigo-700 text-white font-medium py-3 px-4 rounded-md overflow-hidden transition-all duration-300 group">
+            <span class="relative z-10">Login</span>
+            <span class="absolute inset-0 bg-gradient-to-r from-purple-600 to-indigo-600 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300"></span>
+          </button>
+        </form>
+
+        <!-- Register Form (hidden by default) -->
+        <form id="register-form" class="space-y-4 hidden" method="POST" action="{{ url_for('register') }}">
+          <div>
+            <label for="register-email" class="block mb-1 font-medium">Email</label>
+            <input type="email" id="register-email" name="email" class="w-full p-2 border border-gray-300 dark:border-gray-700 rounded-md bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500" required>
+          </div>
+          <div>
+            <label for="register-password" class="block mb-1 font-medium">Password</label>
+            <input type="password" id="register-password" name="password" class="w-full p-2 border border-gray-300 dark:border-gray-700 rounded-md bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500" required>
+          </div>
+          <div>
+            <label for="register-confirm-password" class="block mb-1 font-medium">Confirm Password</label>
+            <input type="password" id="register-confirm-password" class="w-full p-2 border border-gray-300 dark:border-gray-700 rounded-md bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500" required>
+          </div>
+          <button type="submit" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-medium py-2 px-4 rounded-md transition-colors">
+            Create Account
+          </button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Main Application (hidden by default) -->
+  <div id="app-view" class="{% if not session.user_id %}hidden{% endif %} min-h-screen">
+    <!-- Sidebar (mobile: hidden, toggleable) -->
+    <div class="flex h-screen">
+      <div id="sidebar" class="hidden md:flex flex-col w-64 bg-indigo-800 dark:bg-slate-800 text-white p-4">
+        <div class="flex items-center mb-8">
+          <i class="fas fa-vault text-2xl mr-2"></i>
+          <h1 class="text-xl font-bold">FileVault</h1>
+        </div>
+        
+        <nav class="flex-grow space-y-1">
+          <a href="javascript:void(0)" id="nav-dashboard" class="nav-link flex items-center px-4 py-3 rounded-md hover:bg-indigo-700 dark:hover:bg-slate-700 transition-colors bg-indigo-700 dark:bg-slate-700">
+            <i class="fas fa-tachometer-alt w-6"></i>
+            <span>Dashboard</span>
+          </a>
+          <a href="javascript:void(0)" id="nav-upload" class="nav-link flex items-center px-4 py-3 rounded-md hover:bg-indigo-700 dark:hover:bg-slate-700 transition-colors">
+            <i class="fas fa-upload w-6"></i>
+            <span>Upload Files</span>
+          </a>
+          <a href="javascript:void(0)" id="nav-files" class="nav-link flex items-center px-4 py-3 rounded-md hover:bg-indigo-700 dark:hover:bg-slate-700 transition-colors">
+            <i class="fas fa-folder w-6"></i>
+            <span>File Manager</span>
+          </a>
+          <a href="javascript:void(0)" id="nav-categories" class="nav-link flex items-center px-4 py-3 rounded-md hover:bg-indigo-700 dark:hover:bg-slate-700 transition-colors">
+            <i class="fas fa-cog w-6"></i>
+            <span>Settings</span>
+          </a>
+        </nav>
+        
+        <div class="border-t border-indigo-700 dark:border-slate-700 pt-4">
+          <div class="flex items-center px-4 py-2 mb-4">
+            <span id="user-email" class="text-sm opacity-75 truncate">{{ session.get('user_email', '') }}</span>
+          </div>
+          <a href="{{ url_for('logout') }}" id="logout-btn" class="flex items-center px-4 py-3 rounded-md hover:bg-indigo-700 dark:hover:bg-slate-700 transition-colors">
+            <i class="fas fa-sign-out-alt w-6"></i>
+            <span>Logout</span>
+          </a>
+          <button id="sidebar-theme-toggle" class="mt-2 w-full flex items-center px-4 py-3 rounded-md hover:bg-indigo-700 dark:hover:bg-slate-700 transition-colors">
+            <i class="fas fa-moon dark:hidden w-6"></i>
+            <i class="fas fa-sun hidden dark:block w-6"></i>
+            <span class="dark:hidden">Dark Mode</span>
+            <span class="hidden dark:block">Light Mode</span>
+          </button>
+        </div>
+      </div>
+      
+      <!-- Main Content Area -->
+      <div class="flex-1 flex flex-col overflow-hidden">
+        <!-- Top Navigation -->
+        <header class="bg-white dark:bg-slate-800 shadow-sm">
+          <div class="flex items-center justify-between p-4">
+            <button id="sidebar-toggle" class="md:hidden p-2 rounded-md hover:bg-gray-200 dark:hover:bg-slate-700">
+              <i class="fas fa-bars"></i>
+            </button>
+            <h1 id="page-title" class="text-xl font-semibold">Dashboard</h1>
+            <div class="flex items-center">
+              <button id="header-theme-toggle" class="p-2 rounded-md hover:bg-gray-200 dark:hover:bg-slate-700">
+                <i class="fas fa-moon dark:hidden"></i>
+                <i class="fas fa-sun hidden dark:block"></i>
+              </button>
+              <div class="md:hidden">
+                <button id="mobile-menu-toggle" class="p-2 rounded-md hover:bg-gray-200 dark:hover:bg-slate-700">
+                  <i class="fas fa-ellipsis-v"></i>
+                </button>
+              </div>
+            </div>
+          </div>
+          
+          <!-- Mobile menu (hidden by default) -->
+          <div id="mobile-menu" class="md:hidden hidden bg-white dark:bg-slate-800 shadow-md">
+            <nav class="px-4 py-2 space-y-1">
+              <a href="javascript:void(0)" class="mobile-nav-link block py-2 hover:text-indigo-600 dark:hover:text-indigo-400" data-target="nav-dashboard">
+                <i class="fas fa-tachometer-alt mr-2"></i>Dashboard
+              </a>
+              <a href="javascript:void(0)" class="mobile-nav-link block py-2 hover:text-indigo-600 dark:hover:text-indigo-400" data-target="nav-upload">
+                <i class="fas fa-upload mr-2"></i>Upload Files
+              </a>
+              <a href="javascript:void(0)" class="mobile-nav-link block py-2 hover:text-indigo-600 dark:hover:text-indigo-400" data-target="nav-files">
+                <i class="fas fa-folder mr-2"></i>File Manager
+              </a>
+              <a href="javascript:void(0)" class="mobile-nav-link block py-2 hover:text-indigo-600 dark:hover:text-indigo-400" data-target="nav-categories">
+                <i class="fas fa-cog mr-2"></i>Settings
+              </a>
+              <div class="border-t border-gray-200 dark:border-slate-700 my-2"></div>
+              <a href="{{ url_for('logout') }}" class="block py-2 hover:text-indigo-600 dark:hover:text-indigo-400" id="mobile-logout">
+                <i class="fas fa-sign-out-alt mr-2"></i>Logout
+              </a>
+            </nav>
+          </div>
+        </header>
+        
+        <!-- Page Content -->
+        <main class="flex-1 overflow-y-auto p-4 bg-gray-100 dark:bg-slate-900">
+          <!-- Dashboard View -->
+          <div id="dashboard-view" class="view-content">
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-6">
+              <div class="bg-white dark:bg-slate-800 rounded-lg shadow p-6">
+                <div class="flex items-center">
+                  <div class="p-3 rounded-full bg-indigo-100 dark:bg-indigo-900 text-indigo-600 dark:text-indigo-400">
+                    <i class="fas fa-file text-xl"></i>
+                  </div>
+                  <div class="ml-4">
+                    <h2 class="text-sm font-medium text-gray-600 dark:text-gray-400">Total Files</h2>
+                    <p class="text-2xl font-semibold">{{ files|length if files else 0 }}</p>
+                  </div>
+                </div>
+              </div>
+              
+              <div class="bg-white dark:bg-slate-800 rounded-lg shadow p-6">
+                <div class="flex items-center">
+                  <div class="p-3 rounded-full bg-green-100 dark:bg-green-900 text-green-600 dark:text-green-400">
+                    <i class="fas fa-folder text-xl"></i>
+                  </div>
+                  <div class="ml-4">
+                    <h2 class="text-sm font-medium text-gray-600 dark:text-gray-400">Categories</h2>
+                    <p class="text-2xl font-semibold">{{ categories|length if categories else 0 }}</p>
+                  </div>
+                </div>
+              </div>
+              
+              <div class="bg-white dark:bg-slate-800 rounded-lg shadow p-6">
+                <div class="flex items-center">
+                  <div class="p-3 rounded-full bg-yellow-100 dark:bg-yellow-900 text-yellow-600 dark:text-yellow-400">
+                    <i class="fas fa-upload text-xl"></i>
+                  </div>
+                  <div class="ml-4">
+                    <h2 class="text-sm font-medium text-gray-600 dark:text-gray-400">Recent Uploads</h2>
+                    <p class="text-2xl font-semibold">{{ recent_uploads if recent_uploads else 0 }}</p>
+                  </div>
+                </div>
+              </div>
+              
+              <div class="bg-white dark:bg-slate-800 rounded-lg shadow p-6">
+                <div class="flex items-center mb-3">
+                  <div class="p-3 rounded-full bg-purple-100 dark:bg-purple-900 text-purple-600 dark:text-purple-400">
+                    <i class="fas fa-hdd text-xl"></i>
+                  </div>
+                  <div class="ml-4 flex-1">
+                    <div class="flex items-center justify-between">
+                      <h2 class="text-sm font-medium text-gray-600 dark:text-gray-400">Storage Used</h2>
+                      {% if is_vip %}
+                        <span class="px-2 py-1 text-xs font-medium bg-gradient-to-r from-yellow-400 to-orange-500 text-white rounded-full">VIP</span>
+                      {% endif %}
+                    </div>
+                    <p class="text-lg font-semibold">{{ storage_used if storage_used else '0.00 GB / 10.00 GB' }}</p>
+                  </div>
+                </div>
+                {% if not is_vip %}
+                  <div class="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-2">
+                    <div class="bg-gradient-to-r from-purple-500 to-purple-600 h-2 rounded-full transition-all duration-300" style="width: {{ storage_percentage if storage_percentage else 0 }}%"></div>
+                  </div>
+                  <div class="flex justify-between text-xs text-gray-500 dark:text-gray-400 mt-1">
+                    <span>{{ "%.1f"|format(storage_percentage if storage_percentage else 0) }}% used</span>
+                    <span>{{ "%.1f"|format(100 - (storage_percentage if storage_percentage else 0)) }}% free</span>
+                  </div>
+                {% else %}
+                  <div class="text-center">
+                    <span class="text-xs text-yellow-600 dark:text-yellow-400 font-medium">✨ Unlimited Storage ✨</span>
+                  </div>
+                {% endif %}
+              </div>
+            </div>
+
+            <!-- Recent Files -->
+            <div class="bg-white dark:bg-slate-800 rounded-lg shadow">
+              <div class="p-6 border-b border-gray-200 dark:border-slate-700">
+                <h3 class="text-lg font-semibold">Recent Files</h3>
+              </div>
+              <div class="p-6">
+                {% if files %}
+                  <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                    {% for file_id, file in files.items() %}
+                      {% if loop.index <= 6 %}
+                        <div class="file-card bg-gray-50 dark:bg-slate-700 rounded-lg p-4 hover:shadow-md transition-all">
+                          <div class="flex items-center mb-2">
+                            {% set file_ext = file.original_filename.split('.')[-1].lower() %}
+                            {% if file_ext in ['pdf'] %}
+                              <i class="fas fa-file-pdf file-icon pdf-icon mr-3"></i>
+                            {% elif file_ext in ['epub'] %}
+                              <i class="fas fa-book file-icon epub-icon mr-3"></i>
+                            {% elif file_ext in ['mp3', 'wav', 'flac', 'aac'] %}
+                              <i class="fas fa-file-audio file-icon mp3-icon mr-3"></i>
+                            {% elif file_ext in ['mp4', 'avi', 'mkv', 'mov'] %}
+                              <i class="fas fa-file-video file-icon mp4-icon mr-3"></i>
+                            {% elif file_ext in ['jpg', 'jpeg', 'png', 'gif', 'bmp'] %}
+                              <i class="fas fa-file-image file-icon img-icon mr-3"></i>
+                            {% elif file_ext in ['doc', 'docx', 'txt', 'rtf'] %}
+                              <i class="fas fa-file-word file-icon doc-icon mr-3"></i>
+                            {% else %}
+                              <i class="fas fa-file file-icon other-icon mr-3"></i>
+                            {% endif %}
+                            <div class="flex-1 min-w-0">
+                              <h4 class="text-sm font-medium truncate">{{ file.original_filename }}</h4>
+                              <p class="text-xs text-gray-500 dark:text-gray-400">{{ file.category }}</p>
+                            </div>
+                          </div>
+                          <div class="flex justify-between items-center text-xs text-gray-500 dark:text-gray-400">
+                            <span>{{ file.format or 'Unknown' }}</span>
+                            <div class="text-right">
+                              <div>{{ file.upload_date[:10] }}</div>
+                              {% if file.file_size %}
+                                {% set size_mb = (file.file_size / 1024 / 1024) %}
+                                {% if size_mb < 1 %}
+                                  <div>{{ "%.0f"|format(file.file_size / 1024) }} KB</div>
+                                {% elif size_mb < 1024 %}
+                                  <div>{{ "%.1f"|format(size_mb) }} MB</div>
+                                {% else %}
+                                  <div>{{ "%.2f"|format(size_mb / 1024) }} GB</div>
+                                {% endif %}
+                              {% endif %}
+                            </div>
+                          </div>
+                        </div>
+                      {% endif %}
+                    {% endfor %}
+                  </div>
+                {% else %}
+                  <div class="text-center py-8">
+                    <i class="fas fa-folder-open text-4xl text-gray-400 dark:text-gray-600 mb-4"></i>
+                    <p class="text-gray-500 dark:text-gray-400">No files uploaded yet</p>
+                    <button class="mt-4 bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-md transition-colors" onclick="showView('upload-view')">
+                      Upload Your First File
+                    </button>
+                  </div>
+                {% endif %}
+              </div>
+            </div>
+          </div>
+
+          <!-- Upload View -->
+          <div id="upload-view" class="view-content hidden">
+            <div class="bg-white dark:bg-slate-800 rounded-lg shadow p-6">
+              <h3 class="text-lg font-semibold mb-6">Upload New File</h3>
+              
+              <form method="POST" action="{{ url_for('upload_file') }}" enctype="multipart/form-data" class="space-y-6">
+                <div>
+                  <label for="file" class="block text-sm font-medium mb-2">Select File</label>
+                  <div class="border-2 border-dashed border-gray-300 dark:border-gray-600 rounded-lg p-6 text-center hover:border-indigo-500 transition-colors">
+                    <input type="file" name="file" id="file" class="hidden" required>
+                    <label for="file" class="cursor-pointer">
+                      <i class="fas fa-cloud-upload-alt text-4xl text-gray-400 dark:text-gray-600 mb-4"></i>
+                      <p class="text-gray-600 dark:text-gray-400">Click to select a file or drag and drop</p>
+                      <p class="text-sm text-gray-500 dark:text-gray-500 mt-2">
+                        {% if is_vip %}
+                          VIP: Unlimited file size
+                        {% else %}
+                          Maximum file size: 5GB per file
+                        {% endif %}
+                      </p>
+                    </label>
+                  </div>
+                  <div id="file-info" class="mt-2 text-sm text-gray-600 dark:text-gray-400 hidden"></div>
+                  <div id="storage-warning" class="mt-2 text-sm text-orange-600 dark:text-orange-400 hidden"></div>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                  <div>
+                    <label for="category" class="block text-sm font-medium mb-2">Category</label>
+                    <select name="category" id="category" class="w-full p-3 border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500" required>
+                      {% for category in categories %}
+                        <option value="{{ category }}">{{ category }}</option>
+                      {% endfor %}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label for="format" class="block text-sm font-medium mb-2">Format (Optional)</label>
+                    <input type="text" name="format" id="format" placeholder="e.g., PDF, MP4, DOCX" class="w-full p-3 border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                  </div>
+                </div>
+
+                <div class="flex justify-end">
+                  <button type="submit" class="bg-indigo-600 hover:bg-indigo-700 text-white font-medium py-3 px-6 rounded-md transition-colors">
+                    <i class="fas fa-upload mr-2"></i>
+                    Upload File
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+
+          <!-- Files View -->
+          <div id="files-view" class="view-content hidden">
+            <div class="bg-white dark:bg-slate-800 rounded-lg shadow">
+              <div class="p-6 border-b border-gray-200 dark:border-slate-700">
+                <div class="flex flex-col space-y-4">
+                  <div class="flex flex-col md:flex-row md:items-center md:justify-between">
+                    <h3 class="text-lg font-semibold">File Manager</h3>
+                    <div class="flex items-center space-x-2">
+                      <button id="grid-view-btn" class="p-2 rounded-md bg-indigo-100 dark:bg-indigo-900 text-indigo-600 dark:text-indigo-400">
+                        <i class="fas fa-th"></i>
+                      </button>
+                      <button id="list-view-btn" class="p-2 rounded-md hover:bg-gray-100 dark:hover:bg-slate-700">
+                        <i class="fas fa-list"></i>
+                      </button>
+                    </div>
+                  </div>
+                  
+                  <!-- Search and Filters -->
+                  <div class="grid grid-cols-1 md:grid-cols-5 gap-4">
+                    <!-- Search Bar -->
+                    <div class="md:col-span-2">
+                      <div class="relative">
+                        <input type="text" id="file-search" placeholder="Search files..." class="w-full pl-10 pr-4 py-2 border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                        <i class="fas fa-search absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400"></i>
+                      </div>
+                    </div>
+                    
+                    <!-- Category Filter -->
+                    <div>
+                      <select id="category-filter" class="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                        <option value="">All Categories</option>
+                        {% for category in categories %}
+                          <option value="{{ category }}">{{ category }}</option>
+                        {% endfor %}
+                      </select>
+                    </div>
+                    
+                    <!-- File Type Filter -->
+                    <div>
+                      <select id="filetype-filter" class="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                        <option value="">All File Types</option>
+                        <optgroup label="📄 Documents">
+                          <option value="pdf">PDF (.pdf)</option>
+                          <option value="doc">Word (.doc)</option>
+                          <option value="docx">Word (.docx)</option>
+                          <option value="txt">Text (.txt)</option>
+                          <option value="rtf">RTF (.rtf)</option>
+                        </optgroup>
+                        <optgroup label="📚 E-Books">
+                          <option value="epub">EPUB (.epub)</option>
+                          <option value="mobi">Mobi (.mobi)</option>
+                          <option value="azw">Kindle (.azw)</option>
+                        </optgroup>
+                        <optgroup label="🎵 Audio">
+                          <option value="mp3">MP3 (.mp3)</option>
+                          <option value="wav">WAV (.wav)</option>
+                          <option value="flac">FLAC (.flac)</option>
+                          <option value="aac">AAC (.aac)</option>
+                          <option value="ogg">OGG (.ogg)</option>
+                        </optgroup>
+                        <optgroup label="🎬 Video">
+                          <option value="mp4">MP4 (.mp4)</option>
+                          <option value="avi">AVI (.avi)</option>
+                          <option value="mkv">MKV (.mkv)</option>
+                          <option value="mov">MOV (.mov)</option>
+                          <option value="wmv">WMV (.wmv)</option>
+                        </optgroup>
+                        <optgroup label="🖼️ Images">
+                          <option value="jpg">JPEG (.jpg)</option>
+                          <option value="jpeg">JPEG (.jpeg)</option>
+                          <option value="png">PNG (.png)</option>
+                          <option value="gif">GIF (.gif)</option>
+                          <option value="bmp">BMP (.bmp)</option>
+                          <option value="svg">SVG (.svg)</option>
+                        </optgroup>
+                        <optgroup label="📦 Archives">
+                          <option value="zip">ZIP (.zip)</option>
+                          <option value="rar">RAR (.rar)</option>
+                          <option value="7z">7-Zip (.7z)</option>
+                          <option value="tar">TAR (.tar)</option>
+                        </optgroup>
+                        <optgroup label="💻 Code">
+                          <option value="js">JavaScript (.js)</option>
+                          <option value="py">Python (.py)</option>
+                          <option value="html">HTML (.html)</option>
+                          <option value="css">CSS (.css)</option>
+                          <option value="json">JSON (.json)</option>
+                        </optgroup>
+                      </select>
+                    </div>
+                    
+                    <!-- Sort Options -->
+                    <div>
+                      <select id="sort-filter" class="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                        <option value="newest">Newest First</option>
+                        <option value="oldest">Oldest First</option>
+                        <option value="alphabetical">A-Z</option>
+                        <option value="size">By Size</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <!-- Quick Filters -->
+                  <div class="space-y-3">
+                    <!-- Category Quick Filters -->
+                    <div>
+                      <h4 class="text-xs font-medium text-gray-500 dark:text-gray-400 mb-2">CATEGORIES</h4>
+                      <div class="flex flex-wrap gap-2">
+                        <button class="category-quick-filter active px-3 py-1 text-sm rounded-full bg-indigo-100 dark:bg-indigo-900 text-indigo-600 dark:text-indigo-400" data-category="">
+                          All Files
+                        </button>
+                        {% for category in categories %}
+                          <button class="category-quick-filter px-3 py-1 text-sm rounded-full bg-gray-100 dark:bg-slate-700 text-gray-600 dark:text-gray-400 hover:bg-indigo-100 dark:hover:bg-indigo-900 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors" data-category="{{ category }}">
+                            {{ category }}
+                          </button>
+                        {% endfor %}
+                      </div>
+                    </div>
+                    
+                    <!-- File Type Quick Filters -->
+                    <div>
+                      <h4 class="text-xs font-medium text-gray-500 dark:text-gray-400 mb-2">FILE TYPES</h4>
+                      <div class="flex flex-wrap gap-2">
+                        <button class="filetype-quick-filter active px-3 py-1 text-sm rounded-full bg-purple-100 dark:bg-purple-900 text-purple-600 dark:text-purple-400" data-filetype="">
+                          All Types
+                        </button>
+                        <button class="filetype-quick-filter px-3 py-1 text-sm rounded-full bg-gray-100 dark:bg-slate-700 text-gray-600 dark:text-gray-400 hover:bg-purple-100 dark:hover:bg-purple-900 hover:text-purple-600 dark:hover:text-purple-400 transition-colors" data-filetype="pdf">
+                          📄 PDF
+                        </button>
+                        <button class="filetype-quick-filter px-3 py-1 text-sm rounded-full bg-gray-100 dark:bg-slate-700 text-gray-600 dark:text-gray-400 hover:bg-purple-100 dark:hover:bg-purple-900 hover:text-purple-600 dark:hover:text-purple-400 transition-colors" data-filetype="epub">
+                          📚 EPUB
+                        </button>
+                        <button class="filetype-quick-filter px-3 py-1 text-sm rounded-full bg-gray-100 dark:bg-slate-700 text-gray-600 dark:text-gray-400 hover:bg-purple-100 dark:hover:bg-purple-900 hover:text-purple-600 dark:hover:text-purple-400 transition-colors" data-filetype="mp3">
+                          🎵 MP3
+                        </button>
+                        <button class="filetype-quick-filter px-3 py-1 text-sm rounded-full bg-gray-100 dark:bg-slate-700 text-gray-600 dark:text-gray-400 hover:bg-purple-100 dark:hover:bg-purple-900 hover:text-purple-600 dark:hover:text-purple-400 transition-colors" data-filetype="mp4">
+                          🎬 MP4
+                        </button>
+                        <button class="filetype-quick-filter px-3 py-1 text-sm rounded-full bg-gray-100 dark:bg-slate-700 text-gray-600 dark:text-gray-400 hover:bg-purple-100 dark:hover:bg-purple-900 hover:text-purple-600 dark:hover:text-purple-400 transition-colors" data-filetype="jpg">
+                          🖼️ JPG
+                        </button>
+                        <button class="filetype-quick-filter px-3 py-1 text-sm rounded-full bg-gray-100 dark:bg-slate-700 text-gray-600 dark:text-gray-400 hover:bg-purple-100 dark:hover:bg-purple-900 hover:text-purple-600 dark:hover:text-purple-400 transition-colors" data-filetype="zip">
+                          📦 ZIP
+                        </button>
+                      </div>
+                    </div>
+                    
+                    <!-- Clear Filters -->
+                    <div class="flex justify-end">
+                      <button id="clear-filters" class="px-3 py-1 text-sm text-gray-500 dark:text-gray-400 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors">
+                        <i class="fas fa-times mr-1"></i>Clear All Filters
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              
+              <div class="p-6">
+                <!-- Files Container -->
+                <div id="files-container">
+                  {% if files %}
+                    <!-- Grid View -->
+                    <div id="grid-view" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                      {% for file_id, file in files.items() %}
+                        <div class="file-item file-card bg-gray-50 dark:bg-slate-700 rounded-lg p-4 hover:shadow-md transition-all" 
+                             data-filename="{{ file.original_filename|lower }}" 
+                             data-category="{{ file.category }}" 
+                             data-format="{{ file.format|lower }}"
+                             data-extension="{{ file.original_filename.split('.')[-1]|lower if '.' in file.original_filename else '' }}"
+                             data-date="{{ file.upload_date }}">
+                          <div class="flex items-start justify-between mb-3">
+                            <div class="flex items-center flex-1 min-w-0">
+                              {% set file_ext = file.original_filename.split('.')[-1].lower() %}
+                              {% if file_ext in ['pdf'] %}
+                                <i class="fas fa-file-pdf file-icon pdf-icon mr-3"></i>
+                              {% elif file_ext in ['epub'] %}
+                                <i class="fas fa-book file-icon epub-icon mr-3"></i>
+                              {% elif file_ext in ['mp3', 'wav', 'flac', 'aac'] %}
+                                <i class="fas fa-file-audio file-icon mp3-icon mr-3"></i>
+                              {% elif file_ext in ['mp4', 'avi', 'mkv', 'mov'] %}
+                                <i class="fas fa-file-video file-icon mp4-icon mr-3"></i>
+                              {% elif file_ext in ['jpg', 'jpeg', 'png', 'gif', 'bmp'] %}
+                                <i class="fas fa-file-image file-icon img-icon mr-3"></i>
+                              {% elif file_ext in ['doc', 'docx', 'txt', 'rtf'] %}
+                                <i class="fas fa-file-word file-icon doc-icon mr-3"></i>
+                              {% else %}
+                                <i class="fas fa-file file-icon other-icon mr-3"></i>
+                              {% endif %}
+                              <div class="flex-1 min-w-0">
+                                <h4 class="text-sm font-medium truncate">{{ file.original_filename }}</h4>
+                                <p class="text-xs text-gray-500 dark:text-gray-400">{{ file.category }}</p>
+                              </div>
+                            </div>
+                            <div class="flex space-x-2">
+                              <a href="{{ url_for('download_file', file_id=file_id) }}" class="text-indigo-600 hover:text-indigo-800 dark:text-indigo-400 dark:hover:text-indigo-300" title="Download">
+                                <i class="fas fa-download"></i>
+                              </a>
+                              <form action="{{ url_for('delete_file', file_id=file_id) }}" method="POST" class="inline" onsubmit="return confirm('Are you sure you want to delete this file?');">
+                                <button type="submit" class="text-red-600 hover:text-red-800 dark:text-red-400 dark:hover:text-red-300" title="Delete">
+                                  <i class="fas fa-trash"></i>
+                                </button>
+                              </form>
+                            </div>
+                          </div>
+                          <div class="flex justify-between items-center text-xs text-gray-500 dark:text-gray-400">
+                            <span>{{ file.format or 'Unknown' }}</span>
+                            <span>{{ file.upload_date[:10] }}</span>
+                          </div>
+                        </div>
+                      {% endfor %}
+                    </div>
+
+                    <!-- List View (Hidden by default) -->
+                    <div id="list-view" class="hidden">
+                      <div class="overflow-x-auto">
+                        <table class="w-full">
+                          <thead class="bg-gray-50 dark:bg-slate-700">
+                            <tr>
+                              <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">File</th>
+                              <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Category</th>
+                              <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Format</th>
+                              <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Size</th>
+                              <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Date</th>
+                              <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Actions</th>
+                            </tr>
+                          </thead>
+                          <tbody class="bg-white dark:bg-slate-800 divide-y divide-gray-200 dark:divide-slate-700">
+                            {% for file_id, file in files.items() %}
+                              <tr class="file-item hover:bg-gray-50 dark:hover:bg-slate-700" 
+                                  data-filename="{{ file.original_filename|lower }}" 
+                                  data-category="{{ file.category }}" 
+                                  data-format="{{ file.format|lower }}"
+                                  data-extension="{{ file.original_filename.split('.')[-1]|lower if '.' in file.original_filename else '' }}"
+                                  data-date="{{ file.upload_date }}">
+                                <td class="px-6 py-4 whitespace-nowrap">
+                                  <div class="flex items-center">
+                                    {% set file_ext = file.original_filename.split('.')[-1].lower() %}
+                                    {% if file_ext in ['pdf'] %}
+                                      <i class="fas fa-file-pdf text-red-500 mr-3"></i>
+                                    {% elif file_ext in ['epub'] %}
+                                      <i class="fas fa-book text-blue-500 mr-3"></i>
+                                    {% elif file_ext in ['mp3', 'wav', 'flac', 'aac'] %}
+                                      <i class="fas fa-file-audio text-green-500 mr-3"></i>
+                                    {% elif file_ext in ['mp4', 'avi', 'mkv', 'mov'] %}
+                                      <i class="fas fa-file-video text-purple-500 mr-3"></i>
+                                    {% elif file_ext in ['jpg', 'jpeg', 'png', 'gif', 'bmp'] %}
+                                      <i class="fas fa-file-image text-pink-500 mr-3"></i>
+                                    {% elif file_ext in ['doc', 'docx', 'txt', 'rtf'] %}
+                                      <i class="fas fa-file-word text-blue-600 mr-3"></i>
+                                    {% else %}
+                                      <i class="fas fa-file text-gray-500 mr-3"></i>
+                                    {% endif %}
+                                    <span class="text-sm font-medium">{{ file.original_filename }}</span>
+                                  </div>
+                                </td>
+                                <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500 dark:text-gray-400">{{ file.category }}</td>
+                                <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500 dark:text-gray-400">{{ file.format or 'Unknown' }}</td>
+                                <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500 dark:text-gray-400">
+                                  {% if file.file_size %}
+                                    {% set size_mb = (file.file_size / 1024 / 1024) %}
+                                    {% if size_mb < 1 %}
+                                      {{ "%.0f"|format(file.file_size / 1024) }} KB
+                                    {% elif size_mb < 1024 %}
+                                      {{ "%.1f"|format(size_mb) }} MB
+                                    {% else %}
+                                      {{ "%.2f"|format(size_mb / 1024) }} GB
+                                    {% endif %}
+                                  {% else %}
+                                    Unknown
+                                  {% endif %}
+                                </td>
+                                <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500 dark:text-gray-400">{{ file.upload_date[:10] }}</td>
+                                <td class="px-6 py-4 whitespace-nowrap text-sm font-medium">
+                                  <div class="flex space-x-3">
+                                    <a href="{{ url_for('download_file', file_id=file_id) }}" class="text-indigo-600 hover:text-indigo-900 dark:text-indigo-400 dark:hover:text-indigo-300">Download</a>
+                                    <form action="{{ url_for('delete_file', file_id=file_id) }}" method="POST" class="inline" onsubmit="return confirm('Are you sure you want to delete this file?');">
+                                      <button type="submit" class="text-red-600 hover:text-red-900 dark:text-red-400 dark:hover:text-red-300">Delete</button>
+                                    </form>
+                                  </div>
+                                </td>
+                              </tr>
+                            {% endfor %}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  {% else %}
+                    <div class="text-center py-12">
+                      <i class="fas fa-folder-open text-6xl text-gray-400 dark:text-gray-600 mb-4"></i>
+                      <h3 class="text-lg font-medium text-gray-900 dark:text-gray-100 mb-2">No files found</h3>
+                      <p class="text-gray-500 dark:text-gray-400 mb-6">You haven't uploaded any files yet.</p>
+                      <button class="bg-indigo-600 hover:bg-indigo-700 text-white px-6 py-3 rounded-md transition-colors" onclick="showView('upload-view')">
+                        <i class="fas fa-upload mr-2"></i>
+                        Upload Files
+                      </button>
+                    </div>
+                  {% endif %}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Settings View -->
+          <div id="categories-view" class="view-content hidden">
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              <!-- User Profile Settings -->
+              <div class="bg-white dark:bg-slate-800 rounded-lg shadow">
+                <div class="p-6 border-b border-gray-200 dark:border-slate-700">
+                  <h3 class="text-lg font-semibold">Profile Settings</h3>
+                </div>
+                
+                <div class="p-6 space-y-6">
+                  <!-- User Info Display -->
+                  <div class="bg-gray-50 dark:bg-slate-700 rounded-lg p-4">
+                    <div class="flex items-center mb-4">
+                      <div class="w-16 h-16 bg-indigo-100 dark:bg-indigo-900 rounded-full flex items-center justify-center relative">
+                        <i class="fas fa-user text-2xl text-indigo-600 dark:text-indigo-400"></i>
+                        {% if is_vip %}
+                          <div class="absolute -top-1 -right-1 w-6 h-6 bg-gradient-to-r from-yellow-400 to-orange-500 rounded-full flex items-center justify-center">
+                            <i class="fas fa-crown text-xs text-white"></i>
+                          </div>
+                        {% endif %}
+                      </div>
+                      <div class="ml-4 flex-1">
+                        <div class="flex items-center gap-2">
+                          <h4 class="text-lg font-medium">{{ session.get('user_email', 'User') }}</h4>
+                          {% if is_vip %}
+                            <span class="px-2 py-1 text-xs font-medium bg-gradient-to-r from-yellow-400 to-orange-500 text-white rounded-full">VIP</span>
+                          {% endif %}
+                        </div>
+                        <p class="text-sm text-gray-500 dark:text-gray-400">Member since {{ user_join_date or 'Recently' }}</p>
+                        {% if is_vip %}
+                          <p class="text-xs text-yellow-600 dark:text-yellow-400 font-medium mt-1">✨ Unlimited Storage Access</p>
+                        {% endif %}
+                      </div>
+                    </div>
+                    
+                    <div class="grid grid-cols-2 gap-4 text-sm mb-4">
+                      <div>
+                        <span class="text-gray-500 dark:text-gray-400">Total Files:</span>
+                        <span class="font-medium ml-2">{{ files|length if files else 0 }}</span>
+                      </div>
+                      <div>
+                        <span class="text-gray-500 dark:text-gray-400">Categories:</span>
+                        <span class="font-medium ml-2">{{ categories|length if categories else 0 }}</span>
+                      </div>
+                    </div>
+                    
+                    <!-- Storage Usage -->
+                    <div class="border-t border-gray-200 dark:border-gray-600 pt-4">
+                      <div class="flex items-center justify-between mb-2">
+                        <span class="text-sm text-gray-500 dark:text-gray-400">Storage Usage:</span>
+                        {% if is_vip %}
+                          <span class="text-xs text-yellow-600 dark:text-yellow-400 font-medium">Unlimited</span>
+                        {% endif %}
+                      </div>
+                      <div class="text-sm font-medium mb-2">{{ storage_used if storage_used else '0.00 GB / 10.00 GB' }}</div>
+                      {% if not is_vip %}
+                        <div class="w-full bg-gray-200 dark:bg-gray-600 rounded-full h-2">
+                          <div class="bg-gradient-to-r from-indigo-500 to-purple-600 h-2 rounded-full transition-all duration-300" style="width: {{ storage_percentage if storage_percentage else 0 }}%"></div>
+                        </div>
+                        <div class="flex justify-between text-xs text-gray-500 dark:text-gray-400 mt-1">
+                          <span>{{ "%.1f"|format(storage_percentage if storage_percentage else 0) }}% used</span>
+                          {% if storage_percentage and storage_percentage > 80 %}
+                            <span class="text-orange-500 font-medium">⚠️ Almost full</span>
+                          {% elif storage_percentage and storage_percentage > 95 %}
+                            <span class="text-red-500 font-medium">🚨 Storage full</span>
+                          {% else %}
+                            <span>{{ "%.1f"|format(100 - (storage_percentage if storage_percentage else 0)) }}% free</span>
+                          {% endif %}
+                        </div>
+                      {% endif %}
+                    </div>
+                  </div>
+
+                  <!-- Change Password Form -->
+                  <form method="POST" action="{{ url_for('change_password') }}" class="space-y-4">
+                    <h4 class="text-md font-medium">Change Password</h4>
+                    <div>
+                      <label for="current_password" class="block text-sm font-medium mb-2">Current Password</label>
+                      <input type="password" name="current_password" id="current_password" class="w-full p-3 border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500" required>
+                    </div>
+                    <div>
+                      <label for="new_password" class="block text-sm font-medium mb-2">New Password</label>
+                      <input type="password" name="new_password" id="new_password" class="w-full p-3 border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500" required>
+                    </div>
+                    <div>
+                      <label for="confirm_password" class="block text-sm font-medium mb-2">Confirm New Password</label>
+                      <input type="password" name="confirm_password" id="confirm_password" class="w-full p-3 border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500" required>
+                    </div>
+                    <button type="submit" class="bg-indigo-600 hover:bg-indigo-700 text-white px-6 py-3 rounded-md transition-colors">
+                      <i class="fas fa-key mr-2"></i>
+                      Update Password
+                    </button>
+                  </form>
+                </div>
+              </div>
+
+              <!-- Category Management -->
+              <div class="bg-white dark:bg-slate-800 rounded-lg shadow">
+                <div class="p-6 border-b border-gray-200 dark:border-slate-700">
+                  <h3 class="text-lg font-semibold">Category Management</h3>
+                </div>
+                
+                <div class="p-6">
+                  <!-- Add Category Form -->
+                  <form method="POST" action="{{ url_for('add_category') }}" class="mb-6">
+                    <div class="flex gap-4">
+                      <div class="flex-1">
+                        <input type="text" name="category_name" placeholder="Enter new category name..." class="w-full p-3 border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500" required>
+                      </div>
+                      <button type="submit" class="bg-indigo-600 hover:bg-indigo-700 text-white px-6 py-3 rounded-md transition-colors">
+                        <i class="fas fa-plus mr-2"></i>
+                        Add
+                      </button>
+                    </div>
+                  </form>
+
+                  <!-- Categories List -->
+                  <div class="space-y-3 max-h-96 overflow-y-auto">
+                    {% for category in categories %}
+                      <div class="flex items-center justify-between p-3 bg-gray-50 dark:bg-slate-700 rounded-lg">
+                        <div class="flex items-center">
+                          <i class="fas fa-tag text-indigo-600 dark:text-indigo-400 mr-3"></i>
+                          <span class="font-medium">{{ category }}</span>
+                        </div>
+                        <form method="POST" action="{{ url_for('remove_category') }}" class="inline" onsubmit="return confirm('Are you sure you want to remove this category?');">
+                          <input type="hidden" name="category_name" value="{{ category }}">
+                          <button type="submit" class="text-red-600 hover:text-red-800 dark:text-red-400 dark:hover:text-red-300 p-2">
+                            <i class="fas fa-trash"></i>
+                          </button>
+                        </form>
+                      </div>
+                    {% endfor %}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </main>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // Theme management
+    function initTheme() {
+      const theme = localStorage.getItem('theme') || 'light';
+      document.documentElement.classList.toggle('dark', theme === 'dark');
+    }
+
+    function toggleTheme() {
+      const isDark = document.documentElement.classList.contains('dark');
+      document.documentElement.classList.toggle('dark', !isDark);
+      localStorage.setItem('theme', !isDark ? 'dark' : 'light');
+      
+      // Show toast notification
+      Toastify({
+        text: `Switched to ${!isDark ? 'dark' : 'light'} mode`,
+        duration: 2000,
+        gravity: "top",
+        position: "right",
+        backgroundColor: "#6366f1",
+      }).showToast();
+    }
+
+    // Initialize theme
+    initTheme();
+
+    // Theme toggle buttons
+    document.getElementById('theme-toggle')?.addEventListener('click', toggleTheme);
+    document.getElementById('sidebar-theme-toggle')?.addEventListener('click', toggleTheme);
+    document.getElementById('header-theme-toggle')?.addEventListener('click', toggleTheme);
+
+    // Auth form switching
+    document.getElementById('login-tab')?.addEventListener('click', function() {
+      document.getElementById('login-form').classList.remove('hidden');
+      document.getElementById('register-form').classList.add('hidden');
+      this.classList.add('text-indigo-600', 'dark:text-indigo-400', 'border-b-2', 'border-indigo-600', 'dark:border-indigo-400');
+      this.classList.remove('text-gray-500', 'dark:text-gray-400');
+      document.getElementById('register-tab').classList.remove('text-indigo-600', 'dark:text-indigo-400', 'border-b-2', 'border-indigo-600', 'dark:border-indigo-400');
+      document.getElementById('register-tab').classList.add('text-gray-500', 'dark:text-gray-400');
+    });
+
+    document.getElementById('register-tab')?.addEventListener('click', function() {
+      document.getElementById('register-form').classList.remove('hidden');
+      document.getElementById('login-form').classList.add('hidden');
+      this.classList.add('text-indigo-600', 'dark:text-indigo-400', 'border-b-2', 'border-indigo-600', 'dark:border-indigo-400');
+      this.classList.remove('text-gray-500', 'dark:text-gray-400');
+      document.getElementById('login-tab').classList.remove('text-indigo-600', 'dark:text-indigo-400', 'border-b-2', 'border-indigo-600', 'dark:border-indigo-400');
+      document.getElementById('login-tab').classList.add('text-gray-500', 'dark:text-gray-400');
+    });
+
+    // Password confirmation validation
+    document.getElementById('register-form')?.addEventListener('submit', function(e) {
+      const password = document.getElementById('register-password').value;
+      const confirmPassword = document.getElementById('register-confirm-password').value;
+      
+      if (password !== confirmPassword) {
+        e.preventDefault();
+        alert('Passwords do not match!');
+      }
+    });
+
+    // Navigation
+    function showView(viewId) {
+      // Hide all views
+      document.querySelectorAll('.view-content').forEach(view => {
+        view.classList.add('hidden');
+      });
+      
+      // Show selected view
+      document.getElementById(viewId).classList.remove('hidden');
+      
+      // Update page title
+      const titles = {
+        'dashboard-view': 'Dashboard',
+        'upload-view': 'Upload Files',
+        'files-view': 'File Manager',
+        'categories-view': 'Settings'
+      };
+      document.getElementById('page-title').textContent = titles[viewId] || 'Dashboard';
+      
+      // Update active nav
+      document.querySelectorAll('.nav-link').forEach(link => {
+        link.classList.remove('bg-indigo-700', 'dark:bg-slate-700');
+      });
+      
+      const navMap = {
+        'dashboard-view': 'nav-dashboard',
+        'upload-view': 'nav-upload',
+        'files-view': 'nav-files',
+        'categories-view': 'nav-categories'
+      };
+      
+      if (navMap[viewId]) {
+        document.getElementById(navMap[viewId]).classList.add('bg-indigo-700', 'dark:bg-slate-700');
+      }
+    }
+
+    // Navigation event listeners
+    document.getElementById('nav-dashboard')?.addEventListener('click', () => showView('dashboard-view'));
+    document.getElementById('nav-upload')?.addEventListener('click', () => showView('upload-view'));
+    document.getElementById('nav-files')?.addEventListener('click', () => showView('files-view'));
+    document.getElementById('nav-categories')?.addEventListener('click', () => showView('categories-view'));
+
+    // Mobile navigation
+    document.querySelectorAll('.mobile-nav-link').forEach(link => {
+      link.addEventListener('click', function() {
+        const target = this.getAttribute('data-target');
+        if (target) {
+          document.getElementById(target).click();
+        }
+        document.getElementById('mobile-menu').classList.add('hidden');
+      });
+    });
+
+    // Mobile menu toggle
+    document.getElementById('mobile-menu-toggle')?.addEventListener('click', function() {
+      document.getElementById('mobile-menu').classList.toggle('hidden');
+    });
+
+    // Sidebar toggle
+    document.getElementById('sidebar-toggle')?.addEventListener('click', function() {
+      document.getElementById('sidebar').classList.toggle('hidden');
+    });
+
+    // File upload handling
+    document.getElementById('file')?.addEventListener('change', function() {
+      const fileInfo = document.getElementById('file-info');
+      const storageWarning = document.getElementById('storage-warning');
+      const isVip = {{ 'true' if is_vip else 'false' }};
+      const currentStorageGB = {{ (storage_used.split(' ')[0] | float) if storage_used and not is_vip else 0 }};
+      
+      if (this.files.length > 0) {
+        const file = this.files[0];
+        const fileSizeGB = file.size / (1024 * 1024 * 1024);
+        const fileSizeMB = file.size / (1024 * 1024);
+        
+        let sizeText;
+        if (fileSizeGB >= 1) {
+          sizeText = `${fileSizeGB.toFixed(2)} GB`;
+        } else {
+          sizeText = `${fileSizeMB.toFixed(2)} MB`;
+        }
+        
+        fileInfo.textContent = `Selected: ${file.name} (${sizeText})`;
+        fileInfo.classList.remove('hidden');
+        
+        // Check storage limits for non-VIP users
+        if (!isVip) {
+          const maxStorageGB = 10;
+          const projectedUsage = currentStorageGB + fileSizeGB;
+          
+          if (projectedUsage > maxStorageGB) {
+            storageWarning.textContent = `⚠️ Warning: This file would exceed your ${maxStorageGB}GB storage limit. Current: ${currentStorageGB.toFixed(2)}GB, File: ${fileSizeGB.toFixed(2)}GB`;
+            storageWarning.classList.remove('hidden');
+          } else if (projectedUsage > maxStorageGB * 0.9) {
+            storageWarning.textContent = `⚠️ Warning: You'll be using ${((projectedUsage / maxStorageGB) * 100).toFixed(1)}% of your storage after this upload.`;
+            storageWarning.classList.remove('hidden');
+          } else {
+            storageWarning.classList.add('hidden');
+          }
+        } else {
+          storageWarning.classList.add('hidden');
+        }
+      } else {
+        fileInfo.classList.add('hidden');
+        storageWarning.classList.add('hidden');
+      }
+    });
+
+    // File management functionality
+    let currentView = 'grid';
+    let allFiles = [];
+
+    // Initialize file data
+    function initFileData() {
+      allFiles = Array.from(document.querySelectorAll('.file-item')).map(item => ({
+        element: item,
+        filename: item.dataset.filename || '',
+        category: item.dataset.category || '',
+        format: item.dataset.format || '',
+        extension: item.dataset.extension || '',
+        date: item.dataset.date || ''
+      }));
+    }
+
+    // View switching
+    function switchView(view) {
+      currentView = view;
+      const gridView = document.getElementById('grid-view');
+      const listView = document.getElementById('list-view');
+      const gridBtn = document.getElementById('grid-view-btn');
+      const listBtn = document.getElementById('list-view-btn');
+
+      if (view === 'grid') {
+        gridView?.classList.remove('hidden');
+        listView?.classList.add('hidden');
+        gridBtn?.classList.add('bg-indigo-100', 'dark:bg-indigo-900', 'text-indigo-600', 'dark:text-indigo-400');
+        gridBtn?.classList.remove('hover:bg-gray-100', 'dark:hover:bg-slate-700');
+        listBtn?.classList.remove('bg-indigo-100', 'dark:bg-indigo-900', 'text-indigo-600', 'dark:text-indigo-400');
+        listBtn?.classList.add('hover:bg-gray-100', 'dark:hover:bg-slate-700');
+      } else {
+        gridView?.classList.add('hidden');
+        listView?.classList.remove('hidden');
+        listBtn?.classList.add('bg-indigo-100', 'dark:bg-indigo-900', 'text-indigo-600', 'dark:text-indigo-400');
+        listBtn?.classList.remove('hover:bg-gray-100', 'dark:hover:bg-slate-700');
+        gridBtn?.classList.remove('bg-indigo-100', 'dark:bg-indigo-900', 'text-indigo-600', 'dark:text-indigo-400');
+        gridBtn?.classList.add('hover:bg-gray-100', 'dark:hover:bg-slate-700');
+      }
+    }
+
+    // File filtering and searching
+    function filterFiles() {
+      const searchTerm = document.getElementById('file-search')?.value.toLowerCase() || '';
+      const categoryFilter = document.getElementById('category-filter')?.value || '';
+      const fileTypeFilter = document.getElementById('filetype-filter')?.value || '';
+      const sortFilter = document.getElementById('sort-filter')?.value || 'newest';
+
+      let filteredFiles = allFiles.filter(file => {
+        const matchesSearch = file.filename.includes(searchTerm) || 
+                            file.category.toLowerCase().includes(searchTerm) ||
+                            file.format.includes(searchTerm);
+        const matchesCategory = !categoryFilter || file.category === categoryFilter;
+        const matchesFileType = !fileTypeFilter || file.extension === fileTypeFilter;
+        
+        return matchesSearch && matchesCategory && matchesFileType;
+      });
+
+      // Sort files
+      filteredFiles.sort((a, b) => {
+        switch (sortFilter) {
+          case 'alphabetical':
+            return a.filename.localeCompare(b.filename);
+          case 'oldest':
+            return new Date(a.date) - new Date(b.date);
+          case 'newest':
+          default:
+            return new Date(b.date) - new Date(a.date);
+        }
+      });
+
+      // Show/hide files
+      allFiles.forEach(file => {
+        const shouldShow = filteredFiles.includes(file);
+        file.element.style.display = shouldShow ? '' : 'none';
+      });
+
+      // Update results count
+      const visibleCount = filteredFiles.length;
+      const totalCount = allFiles.length;
+      
+      // Show no results message if needed
+      const noResults = document.getElementById('no-results');
+      if (visibleCount === 0 && totalCount > 0) {
+        if (!noResults) {
+          const container = document.getElementById('files-container');
+          const noResultsDiv = document.createElement('div');
+          noResultsDiv.id = 'no-results';
+          noResultsDiv.className = 'text-center py-12';
+          noResultsDiv.innerHTML = `
+            <i class="fas fa-search text-6xl text-gray-400 dark:text-gray-600 mb-4"></i>
+            <h3 class="text-lg font-medium text-gray-900 dark:text-gray-100 mb-2">No files found</h3>
+            <p class="text-gray-500 dark:text-gray-400">Try adjusting your search or filter criteria.</p>
+          `;
+          container?.appendChild(noResultsDiv);
+        }
+        noResults.style.display = '';
+      } else if (noResults) {
+        noResults.style.display = 'none';
+      }
+    }
+
+    // Category quick filter
+    function setQuickFilter(category) {
+      document.getElementById('category-filter').value = category;
+      
+      // Update active button
+      document.querySelectorAll('.category-quick-filter').forEach(btn => {
+        btn.classList.remove('active', 'bg-indigo-100', 'dark:bg-indigo-900', 'text-indigo-600', 'dark:text-indigo-400');
+        btn.classList.add('bg-gray-100', 'dark:bg-slate-700', 'text-gray-600', 'dark:text-gray-400');
+      });
+      
+      const activeBtn = document.querySelector(`.category-quick-filter[data-category="${category}"]`);
+      if (activeBtn) {
+        activeBtn.classList.add('active', 'bg-indigo-100', 'dark:bg-indigo-900', 'text-indigo-600', 'dark:text-indigo-400');
+        activeBtn.classList.remove('bg-gray-100', 'dark:bg-slate-700', 'text-gray-600', 'dark:text-gray-400');
+      }
+      
+      filterFiles();
+    }
+
+    // File type quick filter
+    function setFileTypeFilter(filetype) {
+      document.getElementById('filetype-filter').value = filetype;
+      
+      // Update active button
+      document.querySelectorAll('.filetype-quick-filter').forEach(btn => {
+        btn.classList.remove('active', 'bg-purple-100', 'dark:bg-purple-900', 'text-purple-600', 'dark:text-purple-400');
+        btn.classList.add('bg-gray-100', 'dark:bg-slate-700', 'text-gray-600', 'dark:text-gray-400');
+      });
+      
+      const activeBtn = document.querySelector(`.filetype-quick-filter[data-filetype="${filetype}"]`);
+      if (activeBtn) {
+        activeBtn.classList.add('active', 'bg-purple-100', 'dark:bg-purple-900', 'text-purple-600', 'dark:text-purple-400');
+        activeBtn.classList.remove('bg-gray-100', 'dark:bg-slate-700', 'text-gray-600', 'dark:text-gray-400');
+      }
+      
+      filterFiles();
+    }
+
+    // Clear all filters
+    function clearAllFilters() {
+      // Clear input fields
+      document.getElementById('file-search').value = '';
+      document.getElementById('category-filter').value = '';
+      document.getElementById('filetype-filter').value = '';
+      
+      // Reset category quick filters
+      document.querySelectorAll('.category-quick-filter').forEach(btn => {
+        btn.classList.remove('active', 'bg-indigo-100', 'dark:bg-indigo-900', 'text-indigo-600', 'dark:text-indigo-400');
+        btn.classList.add('bg-gray-100', 'dark:bg-slate-700', 'text-gray-600', 'dark:text-gray-400');
+      });
+      
+      // Reset file type quick filters
+      document.querySelectorAll('.filetype-quick-filter').forEach(btn => {
+        btn.classList.remove('active', 'bg-purple-100', 'dark:bg-purple-900', 'text-purple-600', 'dark:text-purple-400');
+        btn.classList.add('bg-gray-100', 'dark:bg-slate-700', 'text-gray-600', 'dark:text-gray-400');
+      });
+      
+      // Set "All Files" and "All Types" as active
+      const allFilesBtn = document.querySelector('.category-quick-filter[data-category=""]');
+      if (allFilesBtn) {
+        allFilesBtn.classList.add('active', 'bg-indigo-100', 'dark:bg-indigo-900', 'text-indigo-600', 'dark:text-indigo-400');
+        allFilesBtn.classList.remove('bg-gray-100', 'dark:bg-slate-700', 'text-gray-600', 'dark:text-gray-400');
+      }
+      
+      const allTypesBtn = document.querySelector('.filetype-quick-filter[data-filetype=""]');
+      if (allTypesBtn) {
+        allTypesBtn.classList.add('active', 'bg-purple-100', 'dark:bg-purple-900', 'text-purple-600', 'dark:text-purple-400');
+        allTypesBtn.classList.remove('bg-gray-100', 'dark:bg-slate-700', 'text-gray-600', 'dark:text-gray-400');
+      }
+      
+      // Apply filters (which will show all files)
+      filterFiles();
+      
+      // Show toast notification
+      Toastify({
+        text: "All filters cleared",
+        duration: 2000,
+        gravity: "top",
+        position: "right",
+        backgroundColor: "#6366f1",
+      }).showToast();
+    }
+
+    // Password change validation
+    function validatePasswordChange(form) {
+      const newPassword = form.querySelector('#new_password').value;
+      const confirmPassword = form.querySelector('#confirm_password').value;
+      
+      if (newPassword !== confirmPassword) {
+        Toastify({
+          text: "New passwords do not match!",
+          duration: 3000,
+          gravity: "top",
+          position: "right",
+          backgroundColor: "#ef4444",
+        }).showToast();
+        return false;
+      }
+      
+      if (newPassword.length < 6) {
+        Toastify({
+          text: "Password must be at least 6 characters long!",
+          duration: 3000,
+          gravity: "top",
+          position: "right",
+          backgroundColor: "#ef4444",
+        }).showToast();
+        return false;
+      }
+      
+      return true;
+    }
+
+    // Initialize everything when DOM is loaded
+    document.addEventListener('DOMContentLoaded', function() {
+      initFileData();
+      
+      // View switching
+      document.getElementById('grid-view-btn')?.addEventListener('click', () => switchView('grid'));
+      document.getElementById('list-view-btn')?.addEventListener('click', () => switchView('list'));
+      
+      // File filtering
+      document.getElementById('file-search')?.addEventListener('input', filterFiles);
+      document.getElementById('category-filter')?.addEventListener('change', filterFiles);
+      document.getElementById('filetype-filter')?.addEventListener('change', filterFiles);
+      document.getElementById('sort-filter')?.addEventListener('change', filterFiles);
+      
+      // Quick filters
+      document.querySelectorAll('.category-quick-filter').forEach(btn => {
+        btn.addEventListener('click', () => setQuickFilter(btn.dataset.category));
+      });
+      
+      document.querySelectorAll('.filetype-quick-filter').forEach(btn => {
+        btn.addEventListener('click', () => setFileTypeFilter(btn.dataset.filetype));
+      });
+      
+      // Clear filters button
+      document.getElementById('clear-filters')?.addEventListener('click', clearAllFilters);
+      
+      // Password change form validation
+      const passwordForm = document.querySelector('form[action*="change_password"]');
+      if (passwordForm) {
+        passwordForm.addEventListener('submit', function(e) {
+          if (!validatePasswordChange(this)) {
+            e.preventDefault();
+          }
+        });
+      }
+    });
+
+    // Show success/error messages using Toastify
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        {% for category, message in messages %}
+          Toastify({
+            text: "{{ message }}",
+            duration: 3000,
+            gravity: "top",
+            position: "right",
+            backgroundColor: "{% if category == 'success' %}#10b981{% elif category == 'danger' %}#ef4444{% elif category == 'info' %}#3b82f6{% else %}#6b7280{% endif %}",
+          }).showToast();
+        {% endfor %}
+      {% endif %}
+    {% endwith %}
+  </script>
+</body>
+</html>
